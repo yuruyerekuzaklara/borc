@@ -43,6 +43,21 @@ summary{display:inline-flex;align-items:center;min-height:44px;font-size:14px;fo
 </style>
 <div class="top"><h1>Borc</h1><button class="main" id="add" disabled>Borç ekle</button></div>
 <p id="msg" class="mute" role="status">Borçların yükleniyor…</p>
+<style>
+#demo{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--hi);color:#101418;border-radius:12px;padding:8px 8px 8px 14px;margin-bottom:18px;font-size:14px;font-weight:700}
+#demo button{flex:none;background:#101418;color:#fff}
+#hello h2{font-size:clamp(30px,8.5vw,44px);line-height:1.08;text-wrap:balance}#hello>p{margin:12px 0 20px;max-width:34em}
+#hello .main{padding-inline:20px}#shot{margin-top:26px;background:var(--soft);border-radius:20px;padding:16px 16px 4px;pointer-events:none}
+#shot .row:last-child{border:0}#shot .mute{margin-bottom:2px}
+#guide ol{margin:0 0 8px;padding-left:22px;font-size:15px}#guide li{margin:8px 0}
+</style>
+<div id="demo" hidden><span>Örnek veriler. Kaydedilmez.</span><button id="demo-x">Örnekten çık</button></div>
+<section id="hello" hidden>
+<h2>Borçların ne zaman, ne kadar, hepsi burada</h2>
+<p>Kredini, kartını, elden borcunu ekle. Sıradaki ödemeyi, kalan günü ve ay ay ne kadar ödeyeceğini gör.</p>
+<div class="chips"><button class="main" id="first">İlk borcunu ekle</button><button id="try">Örnekle gez</button></div>
+<div id="shot" inert><p class="mute">Örnek görünüm</p><div id="shot-r"></div></div>
+</section>
 <section id="hero" hidden>
 <p class="mute">Kalan borç</p>
 <div id="total"></div>
@@ -83,7 +98,14 @@ footer{margin-top:48px;padding-top:18px;border-top:1px solid var(--line)}footer 
 <nav><button id="tab-ay">Aylık ödemeler</button><button id="tab-borc">Borçlarım</button></nav>
 <section id="view"></section>
 </div>
-<footer><p class="mute">Borçların sadece bu cihazdaki tarayıcıda durur. Ara sıra yedek al.</p><div class="chips"><button id="exp">Yedek indir</button><button id="imp">Yedek yükle</button></div><input type="file" id="file" accept=".json,application/json" hidden></footer>
+<footer><details id="guide"><summary>Nasıl kullanılır?</summary><ol>
+<li><b>Borç ekle.</b> Türü seç, tutarı, bankayı, taksit sayısını ve ilk tarihi gir. Taksitler aylara kendisi dağılır.</li>
+<li><b>Takip et.</b> Kadrandaki sayı kalan gündür, son 7 günde kırmızı olur. Grafikte bir aya dokununca o ayın ödemeleri açılır.</li>
+<li><b>Ödeyince işaretle.</b> "Ödedim"e bas, kalan borç düşer. Yanlış bastıysan "Geri al".</li>
+<li><b>Düzenle.</b> "Borçlarım"da bir kutuya dokun, tutarı ve tarihi değiştir ya da borcu sil.</li>
+<li><b>Telefona ekle.</b> iPhone'da Safari'de Paylaş, sonra Ana Ekrana Ekle. Borçlarını oradan açtığın uygulamaya gir, Safari ile kayıtları ayrıdır.</li>
+<li><b>Yedek al.</b> Tarayıcı verisi silinirse borçlar da silinir. Ara sıra "Yedek indir"e bas.</li>
+</ol></details><p class="mute" id="keep">Borçların sadece bu cihazdaki tarayıcıda durur. Ara sıra yedek al.</p><div class="chips" id="backup"><button id="exp">Yedek indir</button><button id="imp">Yedek yükle</button></div><input type="file" id="file" accept=".json,application/json" hidden></footer>
 </main>
 
 <style>
@@ -141,7 +163,13 @@ const plain=k=>(k/100).toLocaleString('tr-TR',{minimumFractionDigits:k%100?2:0})
 const addM=(s,n)=>{const[y,m,d]=s.split('-').map(Number),last=new Date(y,m+n,0).getDate();return iso(new Date(y,m-1+n,Math.min(d,last)))};
 const left=d=>d.payments.reduce((t,p)=>t+(p.paid?0:p.a),0);
 
-let bf='';
+let bf='',demo=null;
+// Örnek borçlar bugüne göre kurulur, yalnızca bellekte durur.
+function sample(){
+  const t=loc(today()),on=n=>iso(new Date(t.getFullYear(),t.getMonth(),t.getDate()+n));
+  const mk=(bank,kind,name,a,s,n,k=0)=>({bank,kind,name,note:'',payments:Array.from({length:n},(_,i)=>({date:addM(s,i-k),a,paid:i<k}))});
+  return{o1:mk('Mavi Banka','Kredi','İhtiyaç kredisi',485000,on(3),12,4),o2:mk('Yeşil Banka','Kredi kartı','',724050,on(9),1),o3:mk('Ahmet','Elden borç','',250000,on(18),3,1),o4:mk('Mavi Banka','Kredi','Telefon',192000,on(24),6,2)};
+}
 let db=null,debts=new Map(),tab='ay',sel=null,editId=null,rows=[],undo=null,tt;
 const busy=new Map(),chain=new Map();
 const all=()=>[...debts.values()].flatMap(d=>d.payments.map((p,i)=>({...p,i,d})));
@@ -169,7 +197,9 @@ function render(){
   const f=document.activeElement?.dataset,key=f&&(f.pay?`[data-pay="${CSS.escape(f.pay)}"]`:f.m?`#chart [data-m="${f.m}"]`:f.go?`[data-go="${f.go}"]`:'');
   const has=debts.size>0;
   $('hero').hidden=$('body').hidden=!has;
-  $('msg').hidden=has;if(!has){$('msg').textContent='Henüz borç yok. "Borç ekle" ile ilk borcunu gir.';return}
+  $('msg').hidden=true;$('hello').hidden=has;$('add').hidden=!has;$('demo').hidden=!demo;$('keep').hidden=$('backup').hidden=!!demo;
+  $('shot-r').innerHTML='';
+  if(!has){$('shot-r').innerHTML=Object.entries(sample()).map(([id,d])=>{const x={...d,id},i=d.payments.findIndex(p=>!p.paid);return{...d.payments[i],i,d:x}}).sort((a,b)=>a.date<b.date?-1:1).slice(0,3).map(row).join('');return}
   const ps=all().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:title(a.d).localeCompare(title(b.d),'tr')||(a.d.id<b.d.id?-1:1)),ms=months();pick(ms);
   const open=ps.filter(p=>!p.paid),tot=open.reduce((t,p)=>t+p.a,0),paid=ps.reduce((t,p)=>t+(p.paid?p.a:0),0);
   $('total').textContent=tl(tot);
@@ -280,7 +310,10 @@ function openDlg(id,draft){
   if(draft||d){rows=draft?draft.rows:d.payments.map(p=>({date:p.date,t:plain(p.a),paid:!!p.paid}));$('err').textContent='';drawRows();drawForm();preview()}else regen();
   if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0;
 }
-$('add').onclick=()=>openDlg();
+const setDemo=v=>{demo=v?sample():null;undo=null;$('toast').hidden=true;tab='ay';sel=null;bf='';db.emit();scrollTo(0,0)};
+$('try').onclick=()=>setDemo(true);$('demo-x').onclick=()=>setDemo(false);$('first').onclick=()=>openDlg();
+// Örnekteyken eklenen borç kaybolmasın diye önce örnekten çıkılır.
+$('add').onclick=()=>{if(demo)setDemo(false);openDlg()};
 $('cancel').onclick=()=>$('dlg').close();
 $('form').addEventListener('input',e=>{
   const t=e.target,m=t.id.match(/^p-([da])-(\d+)$/);
@@ -326,13 +359,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&debts.siz
 
 let saved=null;
 // Kayıtlar tarayıcının localStorage alanında, "borc" anahtarında durur.
-const KEY='borc',read=()=>JSON.parse(localStorage.getItem(KEY)||'{}');
+const KEY='borc',read=()=>demo||JSON.parse(localStorage.getItem(KEY)||'{}');
 function store(){
   let cb;read();
   const emit=()=>cb?.({docs:Object.entries(read()).map(([id,d])=>({id,data:()=>d}))});
-  const save=f=>{const m=read();f(m);localStorage.setItem(KEY,JSON.stringify(m));emit()};
+  const save=f=>{const m={...read()};f(m);if(demo)demo=m;else localStorage.setItem(KEY,JSON.stringify(m));emit()};
   addEventListener('storage',e=>{if(e.key==KEY||e.key===null)emit()});
-  return{collection:()=>({onSnapshot:f=>{cb=f;emit()}}),merge:x=>save(m=>Object.assign(m,x)),
+  return{emit,collection:()=>({onSnapshot:f=>{cb=f;emit()}}),merge:x=>save(m=>Object.assign(m,x)),
     doc:p=>{const id=p.slice(6);return{set:async d=>save(m=>{m[id]=d}),delete:async()=>save(m=>{delete m[id]})}}};
 }
 $('exp').onclick=()=>{
